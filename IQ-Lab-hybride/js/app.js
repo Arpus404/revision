@@ -1589,4 +1589,861 @@ function renderModelView() {
   [$('st1'), $('st2'), $('st3')].forEach((el, idx) => {
     if (!el) return;
     const sNum = idx + 1;
-    el.classList.toggle('active
+    el.classList.toggle('active', sNum === step);
+    el.classList.toggle('done', sNum < step);
+  });
+
+  const container = $('mStepContainer');
+  if (!container) return;
+
+  if (step === 1) {
+    container.innerHTML = `
+      ${sc.step1Questions.map((q, i) => {
+        const picked = state.mStep1Answers[i];
+        return `
+          <div class="card-q">
+            <strong>${i + 1}. ${escapeHtml(q.q)}</strong>
+            <div class="opt-row">
+              ${q.options.map((opt, oIdx) => `
+                <button type="button" class="opt-btn ${picked === oIdx ? 'sel' : ''}" data-qidx="${i}" data-oidx="${oIdx}">${escapeHtml(opt)}</button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('')}
+      <button type="button" id="checkStep1Btn" class="btn btn-primary">Valider l'étape 1 →</button>
+    `;
+
+    container.querySelectorAll('.opt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mStep1Answers[Number(btn.dataset.qidx)] = Number(btn.dataset.oidx);
+        saveState();
+        renderModelView();
+      });
+    });
+
+    $('checkStep1Btn')?.addEventListener('click', () => {
+      const allGood = sc.step1Questions.every((q, i) => state.mStep1Answers[i] === q.answer);
+      const fb = $('mFbBox');
+      if (!allGood) {
+        if (fb) {
+          fb.className = 'fb ko';
+          fb.classList.remove('hidden');
+          fb.innerHTML = `<strong>❌ Vérifie les cardinalités et clés étrangères.</strong>`;
+        }
+        awardPoints(0, false);
+        return;
+      }
+      if (!state.badges.includes('mcd_pro')) state.badges.push('mcd_pro');
+      awardPoints(25, true);
+      state.modelStep = 2;
+      saveState();
+      renderModelView();
+    });
+  } else if (step === 2) {
+    container.innerHTML = `
+      <div class="card-q">
+        <p style="font-size:.84rem;color:var(--tx2);margin-bottom:8px;">Rédige le MLD relationnel attendu (ex: <span class="mono">Livre(<u>id_livre</u>, titre, #id_auteur)</span>) :</p>
+        <div class="mld-line">${escapeHtml(sc.mldHint)}</div>
+        <textarea id="mldInput" style="min-height:110px;" placeholder="Écris les relations du MLD...">${escapeHtml(state.mStep2Text || '')}</textarea>
+      </div>
+      <div class="row">
+        <button type="button" id="backStep1Btn" class="btn">← Étape 1</button>
+        <button type="button" id="checkStep2Btn" class="btn btn-primary">Valider le MLD →</button>
+      </div>
+    `;
+    $('backStep1Btn')?.addEventListener('click', () => {
+      state.modelStep = 1;
+      saveState();
+      renderModelView();
+    });
+    $('checkStep2Btn')?.addEventListener('click', () => {
+      const txt = ($('mldInput')?.value || '').trim();
+      state.mStep2Text = txt;
+      const ok = txt.length >= 12;
+      awardPoints(ok ? 25 : 0, ok);
+      if (ok) {
+        if (!state.badges.includes('mld_architect')) state.badges.push('mld_architect');
+        state.modelStep = 3;
+      }
+      saveState();
+      renderModelView();
+    });
+  } else {
+    container.innerHTML = `
+      <div class="card-q">
+        <p style="font-size:.84rem;color:var(--tx2);margin-bottom:8px;">Écris les instructions <span class="mono">CREATE TABLE</span> correspondant au MLD :</p>
+        <textarea id="mSqlInput" style="min-height:140px;" placeholder="CREATE TABLE ...">${escapeHtml(state.mStep3Text || sc.sqlStarter || '')}</textarea>
+      </div>
+      <div class="row">
+        <button type="button" id="backStep2Btn" class="btn">← Étape 2</button>
+        <button type="button" id="checkStep3Btn" class="btn btn-ok">Terminer le scénario ✅</button>
+      </div>
+    `;
+    $('backStep2Btn')?.addEventListener('click', () => {
+      state.modelStep = 2;
+      saveState();
+      renderModelView();
+    });
+    $('checkStep3Btn')?.addEventListener('click', () => {
+      const sqlTxt = ($('mSqlInput')?.value || '').trim();
+      state.mStep3Text = sqlTxt;
+      const ok = /CREATE\s+TABLE/i.test(sqlTxt);
+      awardPoints(ok ? 35 : 0, ok);
+      if (ok && !state.badges.includes('ddl_builder')) state.badges.push('ddl_builder');
+      saveState();
+      const fb = $('mFbBox');
+      if (fb) {
+        fb.className = `fb ${ok ? 'ok' : 'ko'}`;
+        fb.classList.remove('hidden');
+        fb.innerHTML = ok
+          ? `<strong>🏆 Scénario complété !</strong> Tu peux passer au scénario suivant dans la barre latérale.`
+          : `<strong>❌ Ajoute au moins une instruction CREATE TABLE valide.</strong>`;
+      }
+      renderBadges();
+    });
+  }
+}
+
+function renderCourseView() {
+  const box = $('courseCardsBox');
+  if (!box) return;
+  const lvl = state.courseLevel || 'Débutant';
+  const dom = state.courseDomain || 'ALL';
+
+  if ($('courseLvlSel')) $('courseLvlSel').value = lvl;
+  if ($('courseDomainSel')) $('courseDomainSel').value = dom;
+  if ($('courseTopDomSel')) $('courseTopDomSel').value = dom;
+
+  document.querySelectorAll('.lvl-btn[data-clvl]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.clvl === lvl);
+  });
+
+  const filtered = COURSE_LESSONS.filter((l) => {
+    const domOk = dom === 'ALL' || l.domain === dom;
+    const lvlOk = !l.level || l.level === lvl;
+    return domOk && lvlOk;
+  });
+
+  const items = filtered.length ? filtered : COURSE_LESSONS.filter((l) => dom === 'ALL' || l.domain === dom);
+
+  box.innerHTML = `
+    <div class="course-grid">
+      ${items.map((les) => `
+        <article class="lesson-card">
+          <div class="flex-bt">
+            <span class="pill">${escapeHtml(les.domainLabel || les.domain)}</span>
+            <span class="pill ai">${escapeHtml(les.level || lvl)}</span>
+          </div>
+          <strong style="font-size:1rem;">${escapeHtml(les.title)}</strong>
+          <p style="font-size:.84rem;color:var(--tx2);margin:0;">${escapeHtml(les.summary || '')}</p>
+          ${(les.points || []).map((pt) => `<div class="lesson-point">${escapeHtml(pt)}</div>`).join('')}
+          ${les.codeExample ? `<pre class="sol-pre"><code>${escapeHtml(les.codeExample)}</code></pre>` : ''}
+        </article>
+      `).join('')}
+    </div>
+  `;
+}
+
+function getFilteredCodeTemplates() {
+  return CODE_TEMPLATES.filter((t) => {
+    const domOk = t.domain === state.activeCodeDomain;
+    const diffOk = state.codeDiff === 'Toutes' || t.diff === state.codeDiff;
+    return domOk && diffOk;
+  });
+}
+
+function applyCodeQuestionToUi(q, providerLabel = 'Local') {
+  currentCodeQ = q;
+  const domMeta = CODE_DOMAINS[state.activeCodeDomain] || { label: state.activeCodeDomain };
+  if ($('cDomPill')) $('cDomPill').textContent = domMeta.label;
+  if ($('cDiffPill')) $('cDiffPill').textContent = q.diff;
+  if ($('cEnginePill')) $('cEnginePill').textContent = providerLabel;
+  if ($('codePromptBox')) $('codePromptBox').textContent = q.prompt;
+  if ($('codeHintBox')) {
+    $('codeHintBox').textContent = q.hint;
+    $('codeHintBox').classList.add('hidden');
+  }
+  if ($('codeStatusLbl')) {
+    const done = state.solvedCodeIds.includes(q.id);
+    $('codeStatusLbl').textContent = done ? '✅ Déjà validé' : 'À résoudre';
+    $('codeStatusLbl').style.color = done ? 'var(--ok)' : 'var(--tx2)';
+  }
+  if ($('codeFbBox')) {
+    $('codeFbBox').className = 'hidden';
+    $('codeFbBox').innerHTML = '';
+  }
+
+  renderKeywordBar('codeKwBar', CODE_KEYWORDS_BY_DOMAIN[state.activeCodeDomain] || ['function', 'return'], 'codeEditor');
+  renderCodeReference();
+}
+
+function pickLocalCodeQuestion() {
+  const pool = getFilteredCodeTemplates();
+  const domainFallback = CODE_TEMPLATES.filter((t) => t.domain === state.activeCodeDomain);
+  const list = pool.length ? pool : (domainFallback.length ? domainFallback : CODE_TEMPLATES);
+  const candidates = list.filter((item) => !currentCodeQ || item.id !== currentCodeQ.id);
+  const picked = (candidates.length ? candidates : list)[Math.floor(Math.random() * (candidates.length ? candidates.length : list.length))];
+  applyCodeQuestionToUi(picked, 'Local');
+}
+
+async function pickCodeQuestion() {
+  const seq = ++codeGenSeq;
+  if (!currentCodeQ || currentCodeQ.domain !== state.activeCodeDomain) {
+    pickLocalCodeQuestion();
+  }
+
+  const regenIcon = $('regenCodeIcon');
+  if (regenIcon) regenIcon.classList.add('spin');
+
+  try {
+    const data = await fetchRemoteExercise({
+      type: 'code',
+      diff: state.codeDiff,
+      domain: state.activeCodeDomain
+    });
+    if (seq !== codeGenSeq) return;
+    const ex = data.exercise;
+    const mapped = {
+      id: `ai_code_${Date.now()}_${seq}`,
+      domain: state.activeCodeDomain,
+      diff: ex.diff || (state.codeDiff !== 'Toutes' ? state.codeDiff : 'Intermédiaire'),
+      xp: 35,
+      prompt: ex.prompt,
+      hint: ex.hint,
+      requiredTokens: Array.isArray(ex.keywords) && ex.keywords.length ? ex.keywords : ['return'],
+      solution: ex.solution,
+      memo: (CODE_KEYWORDS_BY_DOMAIN[state.activeCodeDomain] || []).join('\n'),
+      explanation: `Exercice généré via ${formatProviderBadge(data.provider)}.`
+    };
+    aiAvailable = true;
+    applyCodeQuestionToUi(mapped, formatProviderBadge(data.provider));
+  } catch {
+    if (seq !== codeGenSeq) return;
+    pickLocalCodeQuestion();
+  } finally {
+    if (seq === codeGenSeq && regenIcon) regenIcon.classList.remove('spin');
+  }
+}
+
+function renderCodeReference() {
+  const refBody = $('codeRefBody');
+  if (!refBody) return;
+  const domMeta = CODE_DOMAINS[state.activeCodeDomain] || {};
+  if ($('codeRefTitle')) $('codeRefTitle').textContent = `📘 Mémo — ${domMeta.label || state.activeCodeDomain}`;
+  refBody.innerHTML = `
+    <p style="font-size:.84rem;color:var(--tx2);margin-top:0;">${escapeHtml(domMeta.desc || 'Atelier pratique de programmation.')}</p>
+    ${currentCodeQ && currentCodeQ.memo ? `<pre class="sol-pre"><code>${escapeHtml(currentCodeQ.memo)}</code></pre>` : ''}
+  `;
+}
+
+function handleValidateCode() {
+  if (!currentCodeQ || !$('codeEditor') || !$('codeFbBox')) return;
+  const code = $('codeEditor').value.trim();
+  if (!code) {
+    $('codeFbBox').className = 'fb ko';
+    $('codeFbBox').classList.remove('hidden');
+    $('codeFbBox').innerHTML = `<strong>⚠️ Écris du code avant de valider.</strong>`;
+    return;
+  }
+  const upper = code.toUpperCase();
+  const required = currentCodeQ.requiredTokens || [];
+  const missing = required.filter((tok) => !upper.includes(tok.toUpperCase()));
+  const ok = missing.length === 0;
+  const first = !state.solvedCodeIds.includes(currentCodeQ.id);
+  const pts = ok ? (first ? (currentCodeQ.xp || 25) : 5) : 0;
+
+  if (ok && first) {
+    state.solvedCodeIds.push(currentCodeQ.id);
+    if (!state.badges.includes('polyglot_dev')) state.badges.push('polyglot_dev');
+  }
+  awardPoints(pts, ok);
+
+  $('codeFbBox').className = `fb ${ok ? 'ok' : 'ko'}`;
+  $('codeFbBox').classList.remove('hidden');
+  $('codeFbBox').innerHTML = `
+    <div class="flex-bt">
+      <strong>${ok ? '✅ Code validé !' : '❌ Éléments manquants'}</strong>
+      ${ok ? `<span class="pill ai">+${pts} XP</span>` : ''}
+    </div>
+    <p class="res-note">${ok ? escapeHtml(currentCodeQ.explanation || '') : `Vérifie la présence de : ${escapeHtml(missing.join(', '))}`}</p>
+  `;
+}
+
+function handleShowCodeSolution() {
+  if (!currentCodeQ || !$('codeFbBox')) return;
+  $('codeFbBox').className = 'fb info';
+  $('codeFbBox').classList.remove('hidden');
+  $('codeFbBox').innerHTML = `
+    <strong>💡 Exemple de solution</strong>
+    <pre class="sol-pre"><code>${escapeHtml(currentCodeQ.solution || '')}</code></pre>
+    <p class="res-note">${escapeHtml(currentCodeQ.explanation || '')}</p>
+  `;
+}
+
+function getActiveWampDb() {
+  const dbs = state.wamp.databases;
+  if (!dbs[state.wamp.activeDb]) {
+    state.wamp.activeDb = Object.keys(dbs)[0];
+  }
+  return dbs[state.wamp.activeDb];
+}
+
+function renderWampView() {
+  const wamp = state.wamp;
+  const db = getActiveWampDb();
+  const dbNames = Object.keys(wamp.databases);
+
+  if ($('wampMainLed')) $('wampMainLed').classList.toggle('warn', !wamp.running);
+  if ($('sbWampLed')) $('sbWampLed').classList.toggle('warn', !wamp.running);
+  if ($('sbWampDbLbl')) $('sbWampDbLbl').textContent = wamp.activeDb;
+  if ($('wampDbCount')) $('wampDbCount').textContent = String(dbNames.length);
+  if ($('pmaActiveDbPill')) $('pmaActiveDbPill').textContent = `BDD: ${wamp.activeDb}`;
+  if ($('pmaActiveTblPill')) {
+    if (wamp.activeTable && db.tables[wamp.activeTable]) {
+      $('pmaActiveTblPill').textContent = `Table: ${wamp.activeTable}`;
+      $('pmaActiveTblPill').classList.remove('hidden');
+    } else {
+      $('pmaActiveTblPill').classList.add('hidden');
+    }
+  }
+
+  if ($('pmaTree')) {
+    $('pmaTree').innerHTML = dbNames.map((dName) => {
+      const isAct = dName === wamp.activeDb;
+      const tNames = Object.keys(wamp.databases[dName].tables || {});
+      return `
+        <div>
+          <div class="pma-tree-item ${isAct ? 'active' : ''}" data-wampdb="${escapeHtml(dName)}">
+            <span>🗄️ <span class="mono">${escapeHtml(dName)}</span></span>
+            <span class="pill">${tNames.length}</span>
+          </div>
+          ${isAct ? `
+            <div class="pma-sub">
+              ${tNames.map((t) => `
+                <div class="pma-tree-item ${wamp.activeTable === t ? 'active' : ''}" data-wamptbl="${escapeHtml(t)}">
+                  <span>📄 <span class="mono">${escapeHtml(t)}</span></span>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('');
+
+    $('pmaTree').querySelectorAll('[data-wampdb]').forEach((el) => {
+      el.addEventListener('click', () => {
+        wamp.activeDb = el.dataset.wampdb;
+        const firstTbl = Object.keys(wamp.databases[wamp.activeDb].tables || {})[0] || '';
+        wamp.activeTable = firstTbl;
+        saveState();
+        renderWampView();
+      });
+    });
+
+    $('pmaTree').querySelectorAll('[data-wamptbl]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        wamp.activeTable = el.dataset.wamptbl;
+        wamp.activeTab = 'browse';
+        saveState();
+        renderWampView();
+      });
+    });
+  }
+
+  document.querySelectorAll('.pma-tab').forEach((t) => {
+    t.classList.toggle('active', t.dataset.pmatab === wamp.activeTab);
+  });
+
+  renderPmaPanel(db);
+}
+
+function renderPmaPanel(db) {
+  const panel = $('pmaPanel');
+  if (!panel) return;
+  const tab = state.wamp.activeTab || 'overview';
+  const tblNames = Object.keys(db.tables || {});
+  const curTbl = db.tables[state.wamp.activeTable] || db.tables[tblNames[0]];
+
+  if (tab === 'overview') {
+    panel.innerHTML = `
+      <div class="tbl-wrap" style="margin-bottom:14px;">
+        <table>
+          <thead><tr><th>Table</th><th>Clé primaire</th><th>Colonnes</th><th>Lignes</th></tr></thead>
+          <tbody>
+            ${tblNames.map((t) => {
+              const info = db.tables[t];
+              return `<tr>
+                <td class="mono"><strong>${escapeHtml(t)}</strong></td>
+                <td class="mono">${escapeHtml(info.pk || '—')}</td>
+                <td class="mono">${escapeHtml((info.cols || []).join(', '))}</td>
+                <td>${(info.rows || []).length}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="card" style="background:var(--elev);">
+        <strong style="font-size:.9rem;">➕ Créer une nouvelle table dans <span class="mono">${escapeHtml(state.wamp.activeDb)}</span></strong>
+        <div class="row" style="margin-top:8px;">
+          <input type="text" id="newTblName" class="wamp-in" placeholder="Nom de la table (ex: Produit)" style="max-width:240px;">
+          <input type="text" id="newTblCols" class="wamp-in" placeholder="Colonnes séparées par virgule (ex: id, nom, prix)" style="max-width:340px;">
+          <button type="button" id="createTblBtn" class="btn btn-ok">Créer la table</button>
+        </div>
+      </div>
+    `;
+    $('createTblBtn')?.addEventListener('click', () => {
+      const tName = ($('newTblName')?.value || '').trim().replace(/[^a-zA-Z0-9_]/g, '_');
+      const colsRaw = ($('newTblCols')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+      if (!tName || !colsRaw.length) return;
+      db.tables[tName] = {
+        cols: colsRaw,
+        types: Object.fromEntries(colsRaw.map((c, idx) => [c, idx === 0 ? 'INT' : 'VARCHAR'])),
+        pk: colsRaw[0],
+        fk: {},
+        rows: []
+      };
+      state.wamp.activeTable = tName;
+      saveState();
+      renderWampView();
+    });
+  } else if (tab === 'browse' && curTbl) {
+    panel.innerHTML = `
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>${curTbl.cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+          <tbody>
+            ${(curTbl.rows || []).map((r) => `<tr>${curTbl.cols.map((c) => `<td class="mono">${escapeHtml(r[c] ?? 'NULL')}</td>`).join('')}</tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } else if (tab === 'structure' && curTbl) {
+    panel.innerHTML = `
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Colonne</th><th>Type</th><th>Clé</th></tr></thead>
+          <tbody>
+            ${curTbl.cols.map((c) => {
+              const isPk = curTbl.pk === c;
+              const fkRef = curTbl.fk && curTbl.fk[c];
+              return `<tr>
+                <td class="mono"><strong>${escapeHtml(c)}</strong></td>
+                <td class="mono">${escapeHtml((curTbl.types && curTbl.types[c]) || 'TEXT')}</td>
+                <td>${isPk ? '<span class="key-tag">PRIMARY</span>' : fkRef ? `<span class="key-tag fk">FK → ${escapeHtml(fkRef)}</span>` : '—'}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  } else if (tab === 'insert' && curTbl) {
+    panel.innerHTML = `
+      <div class="row" style="flex-direction:column;align-items:stretch;gap:8px;">
+        ${curTbl.cols.map((c) => `
+          <label style="display:flex;align-items:center;gap:10px;font-size:.82rem;">
+            <span class="mono" style="min-width:120px;">${escapeHtml(c)}</span>
+            <input type="text" class="wamp-in pma-ins-val" data-col="${escapeHtml(c)}" placeholder="Valeur pour ${escapeHtml(c)}">
+          </label>
+        `).join('')}
+        <div class="row" style="margin-top:6px;">
+          <button type="button" id="pmaInsertSubmit" class="btn btn-ok">Insérer la ligne</button>
+        </div>
+      </div>
+    `;
+    $('pmaInsertSubmit')?.addEventListener('click', () => {
+      const newRow = {};
+      panel.querySelectorAll('.pma-ins-val').forEach((inp) => {
+        const val = inp.value.trim();
+        newRow[inp.dataset.col] = val === '' ? null : (/^-?\d+(\.\d+)?$/.test(val) ? Number(val) : val);
+      });
+      curTbl.rows.push(newRow);
+      state.wamp.activeTab = 'browse';
+      saveState();
+      renderWampView();
+    });
+  } else {
+    const defTbl = curTbl ? Object.keys(db.tables).find((k) => db.tables[k] === curTbl) || 'Employer' : 'Employer';
+    panel.innerHTML = `
+      <textarea id="pmaSqlArea" style="min-height:120px;" placeholder="SELECT * FROM Employer;">SELECT * FROM ${escapeHtml(defTbl)};</textarea>
+      <div class="row" style="margin-top:8px;">
+        <button type="button" id="pmaRunSqlBtn" class="btn btn-primary">Exécuter</button>
+      </div>
+      <div id="pmaSqlOut" style="margin-top:10px;"></div>
+    `;
+    $('pmaRunSqlBtn')?.addEventListener('click', () => {
+      const out = $('pmaSqlOut');
+      if (!out) return;
+      out.innerHTML = `<div class="fb info">Requête exécutée sur la base <span class="mono">${escapeHtml(state.wamp.activeDb)}</span> (${tblNames.length} table(s) disponible(s)).</div>`;
+    });
+  }
+}
+
+function exportSqlDump() {
+  const db = getActiveWampDb();
+  const lines = [`-- Dump SQL IQ Lab (${state.wamp.activeDb})`, ''];
+  Object.entries(db.tables || {}).forEach(([tName, tbl]) => {
+    lines.push(`CREATE TABLE ${tName} (`);
+    lines.push((tbl.cols || []).map((c) => `  ${c} ${(tbl.types && tbl.types[c]) || 'VARCHAR(100)'}${tbl.pk === c ? ' PRIMARY KEY' : ''}`).join(',\n'));
+    lines.push(');\n');
+    (tbl.rows || []).forEach((r) => {
+      const vals = (tbl.cols || []).map((c) => {
+        const v = r[c];
+        if (v === null || v === undefined) return 'NULL';
+        return typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`;
+      }).join(', ');
+      lines.push(`INSERT INTO ${tName} (${(tbl.cols || []).join(', ')}) VALUES (${vals});`);
+    });
+    lines.push('');
+  });
+
+  const blob = new Blob([lines.join('\n')], { type: 'application/sql;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.wamp.activeDb}.sql`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function checkAiConnection() {
+  const statusEl = $('apiStatus');
+  if (statusEl) statusEl.textContent = 'Vérification du service IA hybride en cours...';
+  try {
+    const resp = await fetch(`${WORKER_BASE_URL}/api/health`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(10_000)
+    });
+    const data = await resp.json().catch(() => ({}));
+    aiProviders = data.providers || { gemini: false, cloudflare: false };
+    aiAvailable = resp.ok && Boolean(aiProviders.gemini || aiProviders.cloudflare);
+
+    if ($('bEngine') && currentQ) {
+      $('bEngine').textContent = aiProviders.gemini ? 'Gemini' : aiProviders.cloudflare ? 'Workers AI' : 'Local';
+    }
+    if ($('cEnginePill') && currentCodeQ) {
+      $('cEnginePill').textContent = aiProviders.gemini ? 'Gemini' : aiProviders.cloudflare ? 'Workers AI' : 'Local';
+    }
+
+    if (statusEl) {
+      if (aiAvailable) {
+        const activeList = [
+          aiProviders.gemini ? 'Gemini' : null,
+          aiProviders.cloudflare ? 'Cloudflare Workers AI' : null
+        ].filter(Boolean).join(' + ');
+        statusEl.textContent = `✅ Service IA hybride actif (${activeList}) + repli local.`;
+      } else {
+        statusEl.textContent = `⚠️ Worker joignable mais aucun fournisseur IA configuré (status=${resp.status}) — mode local actif.`;
+      }
+    }
+  } catch (err) {
+    aiAvailable = false;
+    if (statusEl) {
+      statusEl.textContent = `⚠️ Service distant indisponible (${err?.message || 'erreur réseau / CORS'}) — mode local actif.`;
+    }
+  }
+  if ($('modePill')) {
+    $('modePill').textContent = aiAvailable
+      ? (aiProviders.gemini ? '✨ Gemini + Local' : '✨ Workers AI + Local')
+      : '⚡ Mode Local (35 gabarits)';
+  }
+}
+
+function bindEvents() {
+  $('sbToggleBtn')?.addEventListener('click', () => {
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    applySidebarState();
+    saveState();
+  });
+
+  $('tabSqlBtn')?.addEventListener('click', () => setActiveTab('sql'));
+  $('tabDdlBtn')?.addEventListener('click', () => setActiveTab('ddl'));
+  $('tabModelBtn')?.addEventListener('click', () => setActiveTab('model'));
+  $('tabCourseBtn')?.addEventListener('click', () => setActiveTab('course'));
+  $('tabWampBtn')?.addEventListener('click', () => setActiveTab('wamp'));
+
+  $('miniCourseBtn')?.addEventListener('click', () => setActiveTab('course'));
+  $('miniSqlBtn')?.addEventListener('click', () => setActiveTab('sql'));
+  $('miniCodeBtn')?.addEventListener('click', () => setActiveTab('code'));
+  $('miniDdlBtn')?.addEventListener('click', () => setActiveTab('ddl'));
+  $('miniModelBtn')?.addEventListener('click', () => setActiveTab('model'));
+  $('miniWampBtn')?.addEventListener('click', () => setActiveTab('wamp'));
+
+  document.querySelectorAll('#allDomainsNav .domain-btn[data-cdom]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeCodeDomain = btn.dataset.cdom;
+      if ($('codeDomQuickSel')) $('codeDomQuickSel').value = state.activeCodeDomain;
+      saveState();
+      setActiveTab('code');
+      pickCodeQuestion();
+    });
+  });
+
+  $('regenBtn')?.addEventListener('click', pickSqlQuestion);
+  $('hintBtn')?.addEventListener('click', () => $('hintBox')?.classList.toggle('hidden'));
+  $('clearBtn')?.addEventListener('click', () => {
+    if ($('editor')) $('editor').value = '';
+  });
+  $('valBtn')?.addEventListener('click', handleValidateSql);
+  $('solBtn')?.addEventListener('click', handleShowSqlSolution);
+
+  $('editor')?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleValidateSql();
+    }
+  });
+
+  $('schemaBtn')?.addEventListener('click', () => {
+    state.schemaCollapsed = !state.schemaCollapsed;
+    $('schemaBtn').textContent = state.schemaCollapsed ? 'Déplier' : 'Replier';
+    renderSchema();
+  });
+
+  $('restoreDbBtn')?.addEventListener('click', () => {
+    schema = cloneSchema(SCHEMA_DEFAULT);
+    customSchemaActive = false;
+    renderSchema();
+    hideAlert();
+  });
+
+  $('diffSel')?.addEventListener('change', (e) => {
+    state.diff = e.target.value;
+    saveState();
+    pickSqlQuestion();
+  });
+
+  $('conceptSel')?.addEventListener('change', (e) => {
+    state.concept = e.target.value;
+    saveState();
+    pickSqlQuestion();
+  });
+
+  $('ddlCatSel')?.addEventListener('change', (e) => {
+    state.ddlCat = e.target.value;
+    saveState();
+    pickDdlQuestion();
+  });
+  $('regenDdlBtn')?.addEventListener('click', pickDdlQuestion);
+  $('ddlHintBtn')?.addEventListener('click', () => $('ddlHintBox')?.classList.toggle('hidden'));
+  $('clearDdlBtn')?.addEventListener('click', () => {
+    if ($('ddlEditor')) $('ddlEditor').value = '';
+  });
+  $('valDdlBtn')?.addEventListener('click', handleValidateDdl);
+  $('solDdlBtn')?.addEventListener('click', () => {
+    if (!currentDdl || !$('ddlFbBox')) return;
+    $('ddlFbBox').className = 'fb info';
+    $('ddlFbBox').classList.remove('hidden');
+    $('ddlFbBox').innerHTML = `<strong>💡 Solution</strong><pre class="sol-pre">${highlightSqlTokens(currentDdl.solution || '')}</pre>`;
+  });
+  $('ddlEditor')?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleValidateDdl();
+    }
+  });
+
+  $('scenarioSel')?.addEventListener('change', (e) => {
+    state.scenarioId = e.target.value;
+    state.modelStep = 1;
+    state.mStep1Answers = {};
+    saveState();
+    renderModelView();
+  });
+  $('nextScenarioBtn')?.addEventListener('click', () => {
+    const idx = MODEL_SCENARIOS.findIndex((s) => s.id === state.scenarioId);
+    const next = MODEL_SCENARIOS[(idx + 1) % MODEL_SCENARIOS.length];
+    state.scenarioId = next.id;
+    state.modelStep = 1;
+    state.mStep1Answers = {};
+    saveState();
+    renderModelView();
+  });
+
+  const syncCourseLevel = (lvl) => {
+    state.courseLevel = lvl;
+    saveState();
+    renderCourseView();
+  };
+  const syncCourseDomain = (dom) => {
+    state.courseDomain = dom;
+    saveState();
+    renderCourseView();
+  };
+  $('courseLvlSel')?.addEventListener('change', (e) => syncCourseLevel(e.target.value));
+  $('courseDomainSel')?.addEventListener('change', (e) => syncCourseDomain(e.target.value));
+  $('courseTopDomSel')?.addEventListener('change', (e) => syncCourseDomain(e.target.value));
+  document.querySelectorAll('.lvl-btn[data-clvl]').forEach((btn) => {
+    btn.addEventListener('click', () => syncCourseLevel(btn.dataset.clvl));
+  });
+
+  $('codeDiffSel')?.addEventListener('change', (e) => {
+    state.codeDiff = e.target.value;
+    saveState();
+    pickCodeQuestion();
+  });
+  $('codeDomQuickSel')?.addEventListener('change', (e) => {
+    state.activeCodeDomain = e.target.value;
+    saveState();
+    pickCodeQuestion();
+  });
+  $('openDomainCourseBtn')?.addEventListener('click', () => {
+    state.courseDomain = state.activeCodeDomain;
+    saveState();
+    setActiveTab('course');
+  });
+  $('regenCodeBtn')?.addEventListener('click', pickCodeQuestion);
+  $('codeHintBtn')?.addEventListener('click', () => $('codeHintBox')?.classList.toggle('hidden'));
+  $('clearCodeBtn')?.addEventListener('click', () => {
+    if ($('codeEditor')) $('codeEditor').value = '';
+  });
+  $('valCodeBtn')?.addEventListener('click', handleValidateCode);
+  $('solCodeBtn')?.addEventListener('click', handleShowCodeSolution);
+  $('codeEditor')?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleValidateCode();
+    }
+  });
+
+  $('wampRestartBtn')?.addEventListener('click', () => {
+    state.wamp.running = true;
+    saveState();
+    renderWampView();
+    showAlert('Services Apache 2.4, MariaDB 10.11 et PHP 8.3 redémarrés.');
+  });
+  $('wampSyncSqlBtn')?.addEventListener('click', () => {
+    const db = getActiveWampDb();
+    if (db && db.tables) {
+      schema = cloneSchema(db);
+      customSchemaActive = true;
+      setActiveTab('sql');
+      renderSchema();
+      showAlert(`Base "${state.wamp.activeDb}" chargée dans l'éditeur SQL.`);
+    }
+  });
+  $('wampDumpBtn')?.addEventListener('click', exportSqlDump);
+  $('sbExportSqlBtn')?.addEventListener('click', exportSqlDump);
+
+  $('createDbBtn')?.addEventListener('click', () => {
+    const raw = ($('newDbInput')?.value || '').trim().replace(/[^a-zA-Z0-9_]/g, '_');
+    if (!raw) return;
+    if (!state.wamp.databases[raw]) {
+      state.wamp.databases[raw] = { tables: {} };
+    }
+    state.wamp.activeDb = raw;
+    state.wamp.activeTable = '';
+    $('newDbInput').value = '';
+    saveState();
+    renderWampView();
+  });
+
+  $('dropDbBtn')?.addEventListener('click', () => {
+    const names = Object.keys(state.wamp.databases);
+    if (names.length <= 1) {
+      showAlert('Impossible de supprimer la dernière base de données.');
+      return;
+    }
+    delete state.wamp.databases[state.wamp.activeDb];
+    state.wamp.activeDb = Object.keys(state.wamp.databases)[0];
+    state.wamp.activeTable = '';
+    saveState();
+    renderWampView();
+  });
+
+  document.querySelectorAll('.pma-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      state.wamp.activeTab = tabBtn.dataset.pmatab;
+      saveState();
+      renderWampView();
+    });
+  });
+
+  $('settingsBtn')?.addEventListener('click', () => {
+    applyUiSettings();
+    $('settingsModal')?.classList.remove('hidden');
+  });
+  $('closeSettingsBtn')?.addEventListener('click', () => $('settingsModal')?.classList.add('hidden'));
+  $('doneSettingsBtn')?.addEventListener('click', () => $('settingsModal')?.classList.add('hidden'));
+
+  $('themeSel')?.addEventListener('change', (e) => {
+    state.ui.theme = e.target.value;
+    state.ui.fontPattern = 'auto';
+    applyUiSettings();
+    saveState();
+  });
+
+  $('scaleRange')?.addEventListener('input', (e) => {
+    state.ui.scale = Number(e.target.value);
+    applyUiSettings();
+    saveState();
+  });
+
+  $('fontRange')?.addEventListener('input', (e) => {
+    state.ui.fontSize = Number(e.target.value);
+    applyUiSettings();
+    saveState();
+  });
+
+  $('examChk')?.addEventListener('change', (e) => {
+    state.ui.examMode = Boolean(e.target.checked);
+    applyUiSettings();
+    saveState();
+  });
+
+  $('resetUiBtn')?.addEventListener('click', () => {
+    state.ui = { ...defaultState().ui };
+    applyUiSettings();
+    saveState();
+  });
+
+  $('apiBtn')?.addEventListener('click', () => {
+    $('apiModal')?.classList.remove('hidden');
+    checkAiConnection();
+  });
+  $('closeModalBtn')?.addEventListener('click', () => $('apiModal')?.classList.add('hidden'));
+  $('cancelKeyBtn')?.addEventListener('click', () => $('apiModal')?.classList.add('hidden'));
+  $('checkAIButton')?.addEventListener('click', checkAiConnection);
+
+  $('resetBtn')?.addEventListener('click', () => {
+    state = defaultState();
+    schema = cloneSchema(SCHEMA_DEFAULT);
+    customSchemaActive = false;
+    saveState();
+    applyUiSettings();
+    applySidebarState();
+    updateHeaderStats();
+    populateScenarioSelect();
+    pickSqlQuestion();
+    renderSchema();
+    setActiveTab('sql');
+    showAlert('Progression réinitialisée.');
+  });
+
+  $('closeAlertBtn')?.addEventListener('click', hideAlert);
+}
+
+function init() {
+  bindEvents();
+  applyUiSettings();
+  applySidebarState();
+  updateHeaderStats();
+  populateScenarioSelect();
+
+  if ($('diffSel')) $('diffSel').value = state.diff;
+  if ($('conceptSel')) $('conceptSel').value = state.concept;
+  if ($('ddlCatSel')) $('ddlCatSel').value = state.ddlCat;
+  if ($('codeDiffSel')) $('codeDiffSel').value = state.codeDiff;
+  if ($('codeDomQuickSel')) $('codeDomQuickSel').value = state.activeCodeDomain;
+
+  renderKeywordBar('kwBar', SQL_KEYWORDS, 'editor');
+  renderKeywordBar('ddlKwBar', DDL_KEYWORDS, 'ddlEditor');
+
+  renderSchema();
+  setActiveTab(state.activeTab || 'sql');
+  pickSqlQuestion();
+  checkAiConnection();
+}
+
+init();
